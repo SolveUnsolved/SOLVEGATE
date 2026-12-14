@@ -1,0 +1,233 @@
+// Prisma schema for SolveGate (BFCL DGWMS)
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+model Site {
+  id          String     @id @default(uuid())
+  code        String     @unique // S1, S2, S3
+  name        String     // Site 1, Site 2, Site 3
+  isActive    Boolean    @default(true)
+  gates       Gate[]
+  employees   Employee[]
+  movements   Movement[] @relation("SourceSite")
+  createdAt   DateTime   @default(now())
+}
+
+model Gate {
+  id           String             @id @default(uuid())
+  siteId       String
+  site         Site               @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  name         String             // Main Gate, Gate 2
+  code         String             @unique
+  status       String             @default("ACTIVE") // ACTIVE, TEMPORARILY_CLOSED, PERMANENTLY_CLOSED
+  outMovements Movement[]         @relation("OutGate")
+  inMovements  Movement[]         @relation("InGate")
+  missingIds   MissingIdRequest[]
+  phones       MobilePhone[]
+}
+
+model Department {
+  id        String     @id @default(uuid())
+  name      String     @unique
+  employees Employee[]
+}
+
+model User {
+  id               String             @id @default(uuid())
+  username         String             @unique
+  fullName         String
+  role             String             // GATE_OPERATOR, SUPERVISOR, HR, MANAGEMENT, AUTHORISED_APPROVER, ADMINISTRATOR
+  missingApprovals MissingIdRequest[] @relation("ApproverUser")
+  confirmedPhones  MobilePhone[]      @relation("HrUser")
+  greenPasses      GreenPass[]        @relation("SupervisorUser")
+  auditLogs        AuditLog[]
+}
+
+model Employee {
+  id            String               @id @default(uuid())
+  employeeCode  String               @unique // Matches Timewatch Code
+  fullName      String
+  departmentId  String
+  department    Department           @relation(fields: [departmentId], references: [id])
+  homeSiteId    String
+  homeSite      Site                 @relation(fields: [homeSiteId], references: [id])
+  designation   String?
+  greenPass     GreenPass?
+  movements     Movement[]
+  missingIds    MissingIdRequest[]
+  phones        MobilePhone[]
+  alcoholChecks AlcoholCheck[]
+  visitorVisits VisitorPass[]        @relation("HostEmployee")
+  sponsorships  ContractorMovement[] @relation("SponsorEmployee")
+}
+
+model GreenPass {
+  id             String   @id @default(uuid())
+  employeeId     String   @unique
+  employee       Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  isEnabled      Boolean  @default(true)
+  businessReason String
+  validUntil     DateTime
+  authorizedById String
+  authorizedBy   User     @relation("SupervisorUser", fields: [authorizedById], references: [id])
+  updatedAt      DateTime @updatedAt
+}
+
+model Movement {
+  id           String    @id @default(uuid())
+  employeeId   String
+  employee     Employee  @relation(fields: [employeeId], references: [id])
+  sourceSiteId String
+  sourceSite   Site      @relation("SourceSite", fields: [sourceSiteId], references: [id])
+  destSiteName String?
+  outGateId    String
+  outGate      Gate      @relation("OutGate", fields: [outGateId], references: [id])
+  inGateId     String?
+  inGate       Gate?     @relation("InGate", fields: [inGateId], references: [id])
+  movementType String    // Official Work, Inter-site Transfer, Lunch, Medical, Personal, Other
+  outTime      DateTime  @default(now())
+  inTime       DateTime?
+  durationMins Int?
+  reason       String?
+  status       String    @default("IN_TRANSIT") // IN_TRANSIT, INSIDE, COMPLETED, OVERRUN
+  ragStatus    String    @default("GREEN")      // GREEN, AMBER, RED
+  operatorName String
+  createdAt    DateTime  @default(now())
+}
+
+model MissingIdRequest {
+  id          String    @id @default(uuid())
+  employeeId  String
+  employee    Employee  @relation(fields: [employeeId], references: [id])
+  gateId      String
+  gate        Gate      @relation(fields: [gateId], references: [id])
+  reason      String    // Forgotten, Lost, Damaged
+  status      String    @default("PENDING") // PENDING, APPROVED, REJECTED
+  approverId  String?
+  approver    User?     @relation("ApproverUser", fields: [approverId], references: [id])
+  createdAt   DateTime  @default(now())
+  respondedAt DateTime?
+}
+
+model MobilePhone {
+  id            String    @id @default(uuid())
+  employeeId    String
+  employee      Employee  @relation(fields: [employeeId], references: [id])
+  gateId        String
+  gate          Gate      @relation(fields: [gateId], references: [id])
+  phoneDesc     String
+  reason        String
+  hrConfirmed   Boolean   @default(false)
+  hrUserId      String?
+  hrUser        User?     @relation("HrUser", fields: [hrUserId], references: [id])
+  returnedAt    DateTime?
+  returnRemarks String?
+  createdAt     DateTime  @default(now())
+}
+
+model Visitor {
+  id          String        @id @default(uuid())
+  fullName    String
+  contactNo   String
+  companyName String
+  address     String?
+  visits      VisitorPass[]
+}
+
+model VisitorPass {
+  id                String    @id @default(uuid())
+  passNumber        String    @unique
+  visitorId         String
+  visitor           Visitor   @relation(fields: [visitorId], references: [id])
+  hostId            String
+  host              Employee  @relation("HostEmployee", fields: [hostId], references: [id])
+  purpose           String
+  vehicleNo         String?
+
+  // Accompanying Persons / Group Visit Extension
+  accompanyingCount Int       @default(0)
+  accompanyingNames String?
+  totalGroupSize    Int       @default(1)
+
+  helmetQty         Int       @default(1)
+  badgeNumber       String?
+  isHelmetReturned  Boolean   @default(true)
+  isBadgeReturned   Boolean   @default(true)
+  exitRemarks       String?
+
+  checkInTime       DateTime  @default(now())
+  checkOutTime      DateTime?
+  status            String    @default("INSIDE") // INSIDE, CHECKED_OUT, OVERDUE, PPE_EXCEPTION
+}
+
+model ContractorCompany {
+  id          String             @id @default(uuid())
+  companyName String             @unique
+  persons     ContractorPerson[]
+}
+
+model ContractorPerson {
+  id         String             @id @default(uuid())
+  companyId  String
+  company    ContractorCompany  @relation(fields: [companyId], references: [id])
+  fullName   String
+  personCode String             @unique
+  movements  ContractorMovement[]
+}
+
+model ContractorMovement {
+  id               String           @id @default(uuid())
+  personId         String
+  person           ContractorPerson @relation(fields: [personId], references: [id])
+  sponsorId        String
+  sponsor          Employee         @relation("SponsorEmployee", fields: [sponsorId], references: [id])
+  workArea         String
+  helmetQty        Int              @default(1)
+  badgeNumber      String?
+  isHelmetReturned Boolean          @default(true)
+  isBadgeReturned  Boolean          @default(true)
+  exitRemarks      String?
+  inTime           DateTime         @default(now())
+  outTime          DateTime?
+  status           String           @default("INSIDE")
+}
+
+model AlcoholCheck {
+  id             String   @id @default(uuid())
+  employeeId     String   @unique
+  employee       Employee @relation(fields: [employeeId], references: [id])
+  bacLevel       String?  // e.g. 0.015 %
+  result         String   // Clear, Retest, Not Fit, Disciplinary
+  decisionAction String?  // Retest after 30-60 min, Disciplinary action, etc.
+  operatorName   String
+  createdAt      DateTime @default(now())
+}
+
+model TimewatchPunch {
+  id           String   @id @default(uuid())
+  employeeCode String
+  punchTime    DateTime
+  direction    String   // IN, OUT
+  deviceId     String
+  syncedAt     DateTime @default(now())
+
+  @@unique([employeeCode, punchTime, direction])
+}
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  action    String
+  entity    String
+  details   String
+  userId    String?
+  userName  String?
+  user      User?    @relation(fields: [userId], references: [id])
+  createdAt DateTime @default(now())
+}
